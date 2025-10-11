@@ -16,7 +16,6 @@
 meshcentral.db
 meshcentral.db.json
 mesherrors.txt
-package-lock.json
 bob.json
 .greenlockrc
 
@@ -312,3 +311,4 @@ __pycache__/
 # When running mkdocs locally as dev
 docs/__pycache__/
 docs/env/
+docker-compose.yaml

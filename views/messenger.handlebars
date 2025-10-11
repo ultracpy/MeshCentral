@@ -9,9 +9,11 @@
     <meta name="robots" content="noindex,nofollow">
     <link type="text/css" href="styles/style.css" media="screen" rel="stylesheet" title="CSS" />
     <link type="text/css" href="styles/messenger.css" media="screen" rel="stylesheet" title="CSS" />
+    <link type="text/css" href="styles/custom.css" media="screen" rel="stylesheet" title="CSS" />
     <link rel="apple-touch-icon" href="/favicon-303x303.png" />
     <script type="text/javascript" src="scripts/common-0.0.1{{min}}.js"></script>
     <script type="text/javascript" src="scripts/filesaver.min.js"></script>
+    <script type="text/javascript" src="scripts/custom.js"></script>
 </head>
 <body style="font-family:Arial,Helvetica,sans-serif">
     <div id="xtop" style="position:absolute;left:0;right:0;top:0;height:38px;background-color:#036;color:#EEE;box-shadow:3px 3px 10px gray">
@@ -83,9 +85,8 @@
         var meshMessengerImage = '{{{meshMessengerImage}}}';
         var remoteUserName = '{{{username}}}';
         var remoteUserId = '{{{userid}}}';
-        var webrtcconfiguration = '{{{webrtconfig}}}';
+        var webrtcconfiguration = '{{{webrtcconfig}}}';
         if (webrtcconfiguration == '') { webrtcconfiguration = null; } else { try { webrtcconfiguration = JSON.parse(decodeURIComponent(webrtcconfiguration)); } catch (ex) { console.log('Invalid WebRTC config: "' + webrtcconfiguration + '".'); webrtcconfiguration = null; } }
-        var windowFocus = true;
         var chatTextSession = new Date().toString() + '\r\n';
         var localOutText = false;
         var remoteOutText = false;
@@ -123,10 +124,6 @@
 
         // Setup web notifications
         try { if (Notification) { QV('notifyButton', Notification.permission != 'granted'); } } catch (ex) { notificationSupport = false; }
-
-        // Track window focus
-        window.addEventListener('focus', function (event) { windowFocus = true; }, false);
-        window.addEventListener('blur', function (event) { windowFocus = false; }, false);
 
         // Listen to drag & drop events
         document.addEventListener('dragover', haltEvent, false);
@@ -237,9 +234,14 @@
             // If web notifications are granted, use it.
             if (notificationSupport) {
                 if (Notification) { QV('notifyButton', Notification.permission != 'granted'); }
-                if (Notification && (windowFocus == false) && (Notification.permission == 'granted')) {
+                if (Notification && (document.visibilityState === 'hidden') && (Notification.permission == 'granted')) {
                     if (notification != null) { notification.close(); notification = null; }
                     notification = new Notification(Q('xtitle').innerHTML.split('&nbsp;').join(' '), { body: msg });
+                    notification.onclick = function(event) {
+                        event.preventDefault();
+                        if (document.visibilityState === 'hidden') window.focus();
+                        notification.close();
+                    };
                 }
             }
         }

@@ -16,10 +16,13 @@ limitations under the License.
 
 var promise = require('promise');
 
+// We use the environment variable directly or the standard Windows path
+var psPath = (process.env['SystemRoot'] ? process.env['SystemRoot'] : 'C:\\Windows') + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
 function qfe()
 {
     try {
-        var tokens = require('win-wmi').query('ROOT\\CIMV2', 'SELECT * FROM Win32_QuickFixEngineering');
+        var tokens = require('win-wmi-fixed').query('ROOT\\CIMV2', 'SELECT * FROM Win32_QuickFixEngineering');
         if (tokens[0]){
             for (var index = 0; index < tokens.length; index++) {
                 for (var key in tokens[index]) {
@@ -36,53 +39,48 @@ function qfe()
 }
 function av()
 {
-    var child = require('child_process').execFile(process.env['windir'] + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['powershell', '-noprofile', '-nologo', '-command', '-'], {});
-    if (child == null) { return ([]); }
-
-    child.descriptorMetadata = 'process-manager';
-    child.stdout.str = ''; child.stdout.on('data', function (c) { this.str += c.toString(); });
-    child.stderr.str = ''; child.stderr.on('data', function (c) { this.str += c.toString(); });
-
-    child.stdin.write('[reflection.Assembly]::LoadWithPartialName("system.core")\r\n');
-    child.stdin.write('Get-WmiObject -Namespace "root/SecurityCenter2" -Class AntiVirusProduct | ');
-    child.stdin.write('ForEach-Object -Process { ');
-    child.stdin.write('$matches = [regex]::Matches($_.pathToSignedProductExe, "%(.*?)%"); ');
-    child.stdin.write('$modifiedPath = $_.pathToSignedProductExe; ');
-    child.stdin.write('foreach ($match in $matches) { ');
-    child.stdin.write('$modifiedPath = $modifiedPath -replace [regex]::Escape($match.Value), [System.Environment]::GetEnvironmentVariable($match.Groups[1].Value, "Process") ');
-    child.stdin.write('} ');
-    child.stdin.write('$flag = $true; ');
-    child.stdin.write('if ($modifiedPath -ne "windowsdefender://"){ ');
-    child.stdin.write('if (-not (Test-Path -Path $modifiedPath -PathType Leaf)) { ');
-    child.stdin.write('$flag = $false; ');
-    child.stdin.write('} ');
-    child.stdin.write('} ');
-    child.stdin.write('if ($flag -eq $true) { ')
-    child.stdin.write('$Bytes = [System.Text.Encoding]::UTF8.GetBytes($_.displayName); ');
-    child.stdin.write('$EncodedText =[Convert]::ToBase64String($Bytes); ');
-    child.stdin.write('Write-Output ("{0},{1}" -f $_.productState,$EncodedText); ');
-    child.stdin.write('} ');
-    child.stdin.write('}\r\n ');
-    child.stdin.write('exit\r\n');
-    child.waitExit();
-
-    if (child.stdout.str == '') { return ([]); }
-
-    var lines = child.stdout.str.trim().split('\r\n');
     var result = [];
-    for (i = 0; i < lines.length; ++i)
-    {
-        var keys = lines[i].split(',');
-        if(keys.length == 2)
-        {
-            var status = {};
-            status.product = Buffer.from(keys[1], 'base64').toString();
-            status.updated = (parseInt(keys[0]) & 0x10) == 0;
-            status.enabled = (parseInt(keys[0]) & 0x1000) == 0x1000;
-            result.push(status);
+    try { 
+        var tokens = require('win-wmi-fixed').query('ROOT\\SecurityCenter2', 'SELECT * FROM AntiVirusProduct');
+        if (tokens.length == 0) { return ([]); }
+        // Process each antivirus product
+        for (var i = 0; i < tokens.length; ++i) {
+            var product = tokens[i];
+            var modifiedPath = product.pathToSignedProductExe || '';
+            // Expand environment variables (e.g., %ProgramFiles%)
+            var regex = /%([^%]+)%/g;
+            var match;
+            while ((match = regex.exec(product.pathToSignedProductExe)) !== null) {
+                var envVar = match[1];
+                var envValue = process.env[envVar] || '';
+                if (envValue) {
+                    modifiedPath = modifiedPath.replace(match[0], envValue);
+                }
+            }
+            // Check if the executable exists (unless it's Windows Defender pseudo-path)
+            var flag = true;
+            if (modifiedPath !== 'windowsdefender://') {
+                try {
+                    if (!require('fs').existsSync(modifiedPath)) {
+                        flag = false;
+                    }
+                } catch (ex) {
+                    flag = false;
+                }
+            }
+            // Only include products with valid executables
+            if (flag) {
+                var status = {};
+                status.product = product.displayName || '';
+                status.updated = (parseInt(product.productState) & 0x10) == 0;
+                status.enabled = (parseInt(product.productState) & 0x1000) == 0x1000;
+                result.push(status);
+            }
         }
+        return (result);
+    } catch (ex) {
+        return ([]);
     }
-    return (result);
 }
 function defrag(options)
 {
@@ -184,89 +182,142 @@ function pendingReboot()
     return (ret);
 }
 
-function installedApps()
-{
-    var promise = require('promise');
-    var ret = new promise(function (a, r) { this._resolve = a; this._reject = r; });
-    
-    var code = "\
-    var reg = require('win-registry');\
-    var result = [];\
-    var val, tmp;\
-    var items = reg.QueryKey(reg.HKEY.LocalMachine, 'SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall');\
-    for (var key in items.subkeys)\
-    {\
-        val = {};\
-        try\
-        {\
-            val.name = reg.QueryKey(reg.HKEY.LocalMachine, 'SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\' + items.subkeys[key], 'DisplayName');\
-        }\
-        catch(e)\
-        {\
-            continue;\
-        }\
-        try\
-        {\
-            val.version = reg.QueryKey(reg.HKEY.LocalMachine, 'SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\' + items.subkeys[key], 'DisplayVersion');\
-            if (val.version == '') { delete val.version; }\
-        }\
-        catch(e)\
-        {\
-        }\
-        try\
-        {\
-            val.location = reg.QueryKey(reg.HKEY.LocalMachine, 'SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\' + items.subkeys[key], 'InstallLocation');\
-            if (val.location == '') { delete val.location; }\
-        }\
-        catch(e)\
-        {\
-        }\
-        try\
-        {\
-            val.installdate = reg.QueryKey(reg.HKEY.LocalMachine, 'SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\' + items.subkeys[key], 'InstallDate');\
-            if (val.installdate == '') { delete val.installdate; }\
-        }\
-        catch(e)\
-        {\
-        }\
-        result.push(val);\
-    }\
-    console.log(JSON.stringify(result,'', 1));process.exit();";
+function installedApps() {
+    var ret = new promise(function (res, rej) { this._res = res; this._rej = rej; });
+    var registry = require('win-registry');
+    var HKEY = registry.HKEY;
+    var results = [];
+    var registryPaths = [
+        'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+        'SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+    ];
+    for (var i in registryPaths) {
+        try {
+            var path = registryPaths[i];
+            var keyInfo = registry.QueryKey(HKEY.LocalMachine, path);
+            if (!keyInfo || !keyInfo.subkeys) continue;
+            for (var j = 0; j < keyInfo.subkeys.length; j++) {
+                var subPath = path + '\\' + keyInfo.subkeys[j];
+                var name = regQuery(HKEY.LocalMachine, subPath, 'DisplayName');
+                if (name && name != '') {
+                    results.push({
+                        name: name,
+                        version: regQuery(HKEY.LocalMachine, subPath, 'DisplayVersion') || '',
+                        publisher: regQuery(HKEY.LocalMachine, subPath, 'Publisher') || '',
+                        uninstall: regQuery(HKEY.LocalMachine, subPath, 'QuietUninstallString') || regQuery(HKEY.LocalMachine, subPath, 'UninstallString') || '',
+                        location: regQuery(HKEY.LocalMachine, subPath, 'InstallLocation') || '',
+                        date: regQuery(HKEY.LocalMachine, subPath, 'InstallDate') || ''
+                    });
+                }
+            }
+        } catch (e) { }
+    }
+    ret._res(results);
+    return (ret);
+}
 
-    ret.child = require('child_process').execFile(process.execPath, [process.execPath.split('\\').pop().split('.exe')[0], '-exec "' + code + '"']);
-    ret.child.promise = ret;
-    ret.child.stdout.str = ''; ret.child.stdout.on('data', function (c) { this.str += c.toString(); });
-    ret.child.on('exit', function (c) { this.promise._resolve(JSON.parse(this.stdout.str.trim())); });
+function installedStoreApps() {
+    var ret = new promise(function (a, r) { this._resolve = a; this._reject = r; });
+
+    // Basierend auf deiner funktionierenden Version + Scope-Erkennung
+    var psCommand = [
+        "$ErrorActionPreference = 'SilentlyContinue'",
+        "$allUsersApps = @(Get-AppxPackage -AllUsers)",
+        "$allUsersPkgNames = @($allUsersApps | Select-Object -ExpandProperty PackageFullName)",
+        "$userOnlyApps = @(Get-AppxPackage | Where-Object { $allUsersPkgNames -notcontains $_.PackageFullName })",
+        "$provPkgs = @(Get-AppxProvisionedPackage -Online | Select-Object -ExpandProperty DisplayName)",
+        "$results = @()",
+        "foreach ($app in $allUsersApps) {",
+        "  if ($app.Name -and $app.Name -notlike 'Microsoft.Windows.*' -and $app.Name -notlike 'windows.*' -and $app.Name -notlike '*_neutral_*') {",
+        "    $scope = 'System'",
+        "    if ($provPkgs -contains $app.Name) { $scope = 'System+Prov' }",
+        "    $results += [PSCustomObject]@{ Name=$app.Name; Version=[string]$app.Version; PackageFullName=$app.PackageFullName; Publisher=$app.Publisher; Scope=$scope }",
+        "  }",
+        "}",
+        "foreach ($app in $userOnlyApps) {",
+        "  if ($app.Name -and $app.Name -notlike 'Microsoft.Windows.*' -and $app.Name -notlike 'windows.*' -and $app.Name -notlike '*_neutral_*') {",
+        "    $scope = 'User'",
+        "    if ($provPkgs -contains $app.Name) { $scope = 'User+Prov' }",
+        "    $results += [PSCustomObject]@{ Name=$app.Name; Version=[string]$app.Version; PackageFullName=$app.PackageFullName; Publisher=$app.Publisher; Scope=$scope }",
+        "  }",
+        "}",
+        "$results | Sort-Object Name -Unique | ConvertTo-Json -Compress"
+    ].join("; ");
+
+    try {
+        var psPath = (process.env['SystemRoot'] || 'C:\\Windows') + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+        
+        ret.child = require('child_process').execFile(
+            psPath, 
+            ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psCommand], 
+            { timeout: 60000, maxBuffer: 10 * 1024 * 1024 }
+        );
+        
+        ret.child.promise = ret;
+        ret.child.stdout.str = '';
+        ret.child.stdout.on('data', function (chunk) { this.str += chunk.toString(); });
+        
+        ret.child.on('exit', function (code) {
+            try {
+                var output = this.stdout.str.trim();
+                
+                if (output === '' || output === 'null' || output === '[]') {
+                    this.promise._resolve([]);
+                    return;
+                }
+                
+                var data = JSON.parse(output);
+                if (!Array.isArray(data)) { data = [data]; }
+                
+                var apps = data.map(function(app) {
+                    return {
+                        name: app.Name || '',
+                        version: app.Version || '',
+                        publisher: app.Publisher || '',
+                        packageFullName: app.PackageFullName || '',
+                        scope: app.Scope || '',
+                        uninstall: 'Remove-AppxPackage -Package "' + (app.PackageFullName || '') + '" -AllUsers'
+                    };
+                });
+                
+                this.promise._resolve(apps);
+            } catch (e) {
+                this.promise._resolve([]); 
+            }
+        });
+        
+        ret.child.on('error', function (err) {
+            this.promise._resolve([]);
+        });
+    } catch (ex) {
+        ret._resolve([]);
+    }
+
     return (ret);
 }
 
 function defender(){
-    var promise = require('promise');
-    var ret = new promise(function (a, r) { this._resolve = a; this._reject = r; });
-    ret.child = require('child_process').execFile(process.env['windir'] + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['powershell', '-noprofile', '-nologo', '-command', '-'], {});
-    ret.child.promise = ret;
-    ret.child.stdout.str = ''; ret.child.stdout.on('data', function (c) { this.str += c.toString(); });
-    ret.child.stderr.str = ''; ret.child.stderr.on('data', function (c) { this.str += c.toString(); });
-    ret.child.stdin.write('Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled,IsTamperProtected | ConvertTo-JSON\r\n');
-    ret.child.stdin.write('exit\r\n');
-    ret.child.on('exit', function (c) { 
-        if (this.stdout.str == '') { this.promise._resolve({}); return; }
-        try {
-            var abc = JSON.parse(this.stdout.str.trim());
-            this.promise._resolve({ RealTimeProtection: abc.RealTimeProtectionEnabled, TamperProtected: abc.IsTamperProtected });
-        } catch (ex) { 
-            this.promise._resolve({}); return;
+    try {
+        var tokens = require('win-wmi-fixed').query('ROOT\\Microsoft\\Windows\\Defender', 'SELECT * FROM MSFT_MpComputerStatus', ['RealTimeProtectionEnabled','IsTamperProtected','AntivirusSignatureVersion','AntivirusSignatureLastUpdated']);
+        if (tokens[0]){
+            var info = { RealTimeProtection: tokens[0].RealTimeProtectionEnabled, TamperProtected: tokens[0].IsTamperProtected };
+            if (tokens[0].AntivirusSignatureVersion) { info.AntivirusSignatureVersion = tokens[0].AntivirusSignatureVersion; }
+            if (tokens[0].AntivirusSignatureLastUpdated) { info.AntivirusSignatureLastUpdated = tokens[0].AntivirusSignatureLastUpdated; }
+            return (info);
+        } else {
+            return ({});
         }
-    });
-    return (ret);
+    } catch (ex) {
+        return ({});
+    }
 }
 
 if (process.platform == 'win32')
 {
-    module.exports = { qfe: qfe, av: av, defrag: defrag, pendingReboot: pendingReboot, installedApps: installedApps, defender: defender };
+    module.exports = { qfe: qfe, av: av, defrag: defrag, pendingReboot: pendingReboot, installedApps: installedApps, installedStoreApps: installedStoreApps, defender: defender };
 }
 else
 {
     var not_supported = function () { throw (process.platform + ' not supported'); };
-    module.exports = { qfe: not_supported, av: not_supported, defrag: not_supported, pendingReboot: not_supported, installedApps: not_supported, defender: not_supported };
+    module.exports = { qfe: not_supported, av: not_supported, defrag: not_supported, pendingReboot: not_supported, installedApps: not_supported, installedStoreApps: not_supported, defender: not_supported };
 }

@@ -1,0 +1,35 @@
+{
+  "__comment__": "纯 HTTP 部署示例（去掉 NGINX，无证书，局域网）。放到 meshcentral-data/config.json。配合本 fork 对 meshuser.js/webserver.js 的 http/ws 定制使用。",
+  "settings": {
+    "cert": "192.168.5.2",
+
+    "__tlsOffload说明__": "true = MeshCentral 用纯 HTTP 起服务、cookie 不带 Secure（登录态在 http 下能保持）。这是纯 HTTP 的总开关，必须保留。",
+    "tlsOffload": true,
+
+    "__port说明__": "对外的 HTTP 端口。Linux 上绑 80/443 需要 root 或 setcap；用 4430 这类高位端口免特权。访问 http://192.168.5.2:4430",
+    "port": 4430,
+
+    "__redirPort说明__": "0 = 关闭 http→https 跳转服务（否则会把 http 访问强制跳到 https 而打不开）。",
+    "redirPort": 0,
+
+    "exactPorts": true,
+    "WANonly": true,
+
+    "__已删除__": "去掉了原来的 aliasPort:443 / redirPort:81 / tlsOffload字符串IP / certUrl —— 这些都是给 NGINX 反代用的，纯 HTTP 不需要。certUrl 尤其要删，否则 MeshCentral 会尝试去那个地址加载 TLS 证书并报错。",
+
+    "mySQL": {
+      "host": "mariadb10",
+      "port": "3306",
+      "user": "root",
+      "password": "XCFxcf123456",
+      "database": "meshcentral"
+    }
+  },
+  "domains": {
+    "": {
+      "title": "YUXUN",
+      "newAccounts": true,
+      "__certUrl已删除__": "原来的 certUrl: https://192.168.5.2:443 必须删掉（纯 HTTP 无 TLS 证书可加载）。"
+    }
+  }
+}

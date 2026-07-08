@@ -15,6 +15,9 @@
     "exactPorts": true,
     "WANonly": true,
 
+    "__stricttransportsecurity说明__": "false = 关闭 HSTS 头。纯 HTTP 必须设 false！否则 tlsOffload:true 会让服务器误判为有真证书而发 Strict-Transport-Security 头，浏览器会记住并强制该域名走 https，导致纯 HTTP 访问报'连接不安全'。",
+    "stricttransportsecurity": false,
+
     "__已删除__": "去掉了原来的 aliasPort:443 / redirPort:81 / tlsOffload字符串IP / certUrl —— 这些都是给 NGINX 反代用的，纯 HTTP 不需要。certUrl 尤其要删，否则 MeshCentral 会尝试去那个地址加载 TLS 证书并报错。",
 
     "mySQL": {

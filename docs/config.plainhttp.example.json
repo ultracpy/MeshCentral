@@ -27,13 +27,7 @@
 
     "__已删除__": "去掉了原来的 aliasPort:443 / redirPort:81 / tlsOffload字符串IP / certUrl —— 这些都是给 NGINX 反代用的，纯 HTTP 不需要。certUrl 尤其要删，否则 MeshCentral 会尝试去那个地址加载 TLS 证书并报错。",
 
-    "mySQL": {
-      "host": "mariadb10",
-      "port": "3306",
-      "user": "root",
-      "password": "XCFxcf123456",
-      "database": "meshcentral"
-    }
+    "__数据库说明__": "不写任何数据库块（不配 mySQL/mongoDb 等）时，MeshCentral 默认用本地 NeDB 文件库（meshcentral-data/meshcentral.db），零外部依赖、免装 MySQL，适合局域网单机。若确实要用 MySQL，再在此加回 mySQL 块。"
   },
   "domains": {
     "": {

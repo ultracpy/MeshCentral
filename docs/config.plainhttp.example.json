@@ -18,7 +18,11 @@
     "__stricttransportsecurity说明__": "false = 关闭 HSTS 头。纯 HTTP 必须设 false！否则 tlsOffload:true 会让服务器误判为有真证书而发 Strict-Transport-Security 头，浏览器会记住并强制该域名走 https，导致纯 HTTP 访问报'连接不安全'。",
     "stricttransportsecurity": false,
 
-    "__ignoreAgentHashCheck说明__": "跳过 agent 对服务器 web 证书哈希的校验。纯 HTTP 无稳定 TLS 证书可供 agent 固定(pin)，且改过 cert/域名会导致 web 证书重生成、旧装包哈希对不上而报 'Agent bad web cert hash, holding connection'，agent 无法上线。设为局域网 CIDR（只对内网 agent 放行）或 true（全放行）。",
+    "__agentPort说明__": "关键！agent 必须走 TLS(wss) 才能验证服务器身份，纯 ws 连不上（会报 Bad server certificate hash）。主端口 4430 是纯 HTTP 给浏览器用，这里单开一个带 TLS 的 agent 专用端口 4431，agent 走 wss://IP:4431。agentPortTls:true 强制该端口用 TLS（即使 tlsOffload 开着）。",
+    "agentPort": 4431,
+    "agentPortTls": true,
+
+    "__ignoreAgentHashCheck说明__": "配合上面的 TLS agent 端口。改过 cert/域名会导致 web 证书重生成、旧装包哈希对不上而报 'Agent bad web cert hash'。设为局域网 CIDR 或 true 跳过该校验。注意：这只解决服务端校验，agent 侧仍必须走 wss(见 agentPort)。",
     "ignoreAgentHashCheck": "192.168.0.0/16",
 
     "__已删除__": "去掉了原来的 aliasPort:443 / redirPort:81 / tlsOffload字符串IP / certUrl —— 这些都是给 NGINX 反代用的，纯 HTTP 不需要。certUrl 尤其要删，否则 MeshCentral 会尝试去那个地址加载 TLS 证书并报错。",
